@@ -37,11 +37,19 @@ The case-study figures, prices, token IDs and probabilities are illustrative, an
 
 ## Social cutdowns (`shorts/`)
 
-There are four vertical 1080×1920 clips for Reels, Shorts or TikTok. Each runs 37–42 s and is normalized to −14 LUFS:
+There are four native-vertical 1080×1920 clips for Reels, Shorts or TikTok. Each runs 37–42 s and is normalized to −14 LUFS:
 
 1. `01_how_ai_answers.mp4`: What happens when you ask AI a question?
 2. `02_token_optimization.mp4`: Same answer. 91% fewer tokens.
 3. `03_rag_explained.mp4`: How AI answers from YOUR documents
 4. `04_chatbot_vs_agent.mp4`: A chatbot answers. An agent acts.
 
-Each clip has a hook headline from the first frame, word-by-word captions that follow the narration timeline, a progress bar and an end card. Rebuild with `python3 shorts.py neural_horizon.mp4 build/mix.wav shorts` (needs `pip install fonttools brotli`).
+The clips aren't crops of the finished video. `vertical.js` re-renders each scene at 2× resolution, and a keyframed virtual camera pans and zooms through it in step with the narration, so diagrams are shown at about 1:1. Each clip has a hook headline from the first frame, word-by-word captions drawn on canvas, a progress bar and an end card.
+
+```bash
+node render_vertical.mjs build/vertical 4      # writes clipN.partK.mp4 + clips.json (start/duration per clip)
+# then concat each clip's parts and mux the matching slice of build/mix.wav (loudnorm I=-14)
+```
+Preview in a browser: `vertical.html?clip=0` (click to play).
+
+`shorts.py` is the older letterboxed version, which crops the finished 16:9 video.
