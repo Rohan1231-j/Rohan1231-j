@@ -34,3 +34,14 @@ Open `doc.html` in a browser to preview (`?t=120` jumps to a time).
 Files: `script.py` (narration + timeline), `engine.js` (characters, glass UI, HUD, subtitles, 7 transition types), `scenes.js` (one renderer per scene), `audio.py` (score/SFX/mix).
 
 The case-study figures, prices, token IDs and probabilities are illustrative, and the video labels them that way.
+
+## Social cutdowns (`shorts/`)
+
+There are four vertical 1080×1920 clips for Reels, Shorts or TikTok. Each runs 37–42 s and is normalized to −14 LUFS:
+
+1. `01_how_ai_answers.mp4`: What happens when you ask AI a question?
+2. `02_token_optimization.mp4`: Same answer. 91% fewer tokens.
+3. `03_rag_explained.mp4`: How AI answers from YOUR documents
+4. `04_chatbot_vs_agent.mp4`: A chatbot answers. An agent acts.
+
+Each clip has a hook headline from the first frame, word-by-word captions that follow the narration timeline, a progress bar and an end card. Rebuild with `python3 shorts.py neural_horizon.mp4 build/mix.wav shorts` (needs `pip install fonttools brotli`).
