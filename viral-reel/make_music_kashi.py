@@ -94,6 +94,32 @@ def riser(d):
     return (filt(rng.standard_normal(len(t)), 1000, 10000) * .5 + .25 * np.sin(2 * np.pi * np.cumsum(180 + 900 * t ** 2) / SR)) * t ** 2.4 * .5
 
 
+def strings(ms, d, bright=1800):   # wide detuned ensemble
+    t = tt(d + .4)
+    x = sum(((t * hz(m + dt) + p) % 1) * 2 - 1 for m in ms for dt, p in ((-.09, .1), (-.03, .5), (.04, .8), (.1, .3)))
+    vib = 1 + .06 * np.sin(2 * np.pi * 5.5 * t)
+    return filt(x * vib, 120, bright) * np.minimum(1, t / .12) * np.minimum(1, (d + .4 - t) / .4) * .035
+
+
+def choir(ms, d):                  # 'aah' = saw through vowel formants
+    t = tt(d + .5)
+    x = sum(((t * hz(m + dt + .12 * np.sin(2 * np.pi * 4.6 * 0)) + p) % 1) * 2 - 1 for m in ms for dt, p in ((-.12, 0), (0, .4), (.11, .7)))
+    X, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR)
+    X *= sum(g * np.exp(-((f - c) / w) ** 2) for c, w, g in ((700, 130, 1), (1150, 160, .6), (2700, 300, .25)))
+    return np.fft.irfft(X, len(x)) * np.minimum(1, t / .3) * np.minimum(1, (d + .5 - t) / .5) * .14
+
+
+def brass(ms, d):
+    t = tt(d)
+    x = sum(((t * hz(m + dt)) % 1) * 2 - 1 for m in ms for dt in (-.07, .06))
+    return np.tanh(filt(x, 60, 1100) * .5) * np.minimum(1, t / .03) * np.exp(-t * 1.6) * .5
+
+
+def taiko(l=1.):
+    t = tt(1.1)
+    return (np.sin(2 * np.pi * np.cumsum(62 + 60 * np.exp(-t * 22)) / SR) * np.exp(-t * 4.5) + filt(rng.standard_normal(len(t)), 150, 1500) * np.exp(-t * 30) * .5) * l
+
+
 drop = lambda b: DROPS[0] <= b < BREAK[0] or DROPS[1] <= b < OUTRO
 drone, lead, dr, bs, sfx = (np.zeros(N) for _ in range(5))
 # tanpura: Pa-sa-sa-SA in D, each pluck with a slow harmonic shimmer (jivari)
@@ -158,11 +184,29 @@ put(amb, nat("0444cd79", 6.5, 2.7, .07, 250), B(BREAK[0]) - .15)
 put(amb, nat("98933d12", .1, getattr(TL, "ROAD_SECS", 2.4), .045, 200), B(getattr(TL, "ROAD_BEAT", 4)))
 
 T = np.arange(N) / SR / BEAT
+orch = np.zeros(N)
+if getattr(TL, "EPIC", False):
+    CH = [(50, 57, 62, 66), (51, 55, 63, 67), (55, 58, 62, 67), (50, 57, 66, 69)]   # D  Eb  Gm  D
+    for k in range(TL.BEATS // 4):
+        b, ch = 4 * k, CH[k % 4]
+        on = drop(b)
+        put(orch, strings(ch, B(4), 3200 if on else 1100) * (1. if on else .7), B(b))
+        put(orch, choir([m + 12 for m in ch[1:3]] if on else ch[1:3], B(4)) * (.9 if on else .55), B(b))
+        if on:
+            put(orch, brass([ch[0] - 12, ch[0], ch[1]], B(1.6)), B(b))
+            put(orch, brass([ch[0], ch[2]], B(.7)) * .6, B(b + 2.5))
+            for o, l in ((0, 1), (1.5, .6), (2, .8), (3, .5), (3.25, .6), (3.5, .75), (3.75, .9)):
+                put(dr, taiko(l * .7), B(b + o))
+            for q in range(8):                                                       # string ostinato
+                put(orch, strings([ch[(0, 2, 3, 2)[q % 4]] + 12], B(.3), 4000) * 1.5, B(b + q / 2))
+    orch = reverb(orch, .8, .3)
+for b, ss, d in getattr(TL, "CROWD", []):
+    put(amb, nat("a095b71f", ss, d, .035, 250), B(b))
 gate = np.ones(N)
 for d in DROPS: gate[(T > d - .22) & (T < d)] = 0
 gate = np.convolve(gate, np.ones(200) / 200, "same")
 duck = np.where(((T >= DROPS[0]) & (T < BREAK[0])) | ((T >= DROPS[1]) & (T < OUTRO)), 1 - .45 * np.exp(-(T % 1) * 5), 1)
-music = (reverb(drone, .9, .3) * .8 * duck + reverb(lead, .8, .4) * .95 * duck + dr * .75 + bs * .9)
+music = (reverb(drone, .9, .3) * .8 * duck + reverb(lead, .8, .4) * .95 * duck + orch * .8 * duck + dr * .75 + bs * .9)
 for out, x in ((sys.argv[2], (music + sfx * .85) * gate + amb), (sys.argv[3], sfx * .85 * gate + amb * 1.3)):
     x = x * np.minimum(1, (N - np.arange(N)) / (.35 * SR))      # short tail so the loop feels tight
     x = np.tanh(x * 1.15)

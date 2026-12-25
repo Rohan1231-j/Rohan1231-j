@@ -97,3 +97,11 @@ export TIMELINE=film_timeline
 python3 make_music_kashi.py <uploads_dir> full.wav sfx.wav
 python3 make_kashi.py <uploads_dir> film.mp4
 ```
+
+---
+
+# "Bulawa" Bollywood-style hero reel (28.8 s, Hindi)
+
+Hero entry at Kashi Vishwanath Dham: 2.5D parallax, titles behind the subject, golden dust, lens streaks, orchestral score.
+[`bulawa_reel.mp4`](bulawa_reel.mp4) has music; [`bulawa_reel_for_song.mp4`](bulawa_reel_for_song.mp4) has sound effects only (drops at 4.8 s and 16.8 s).
+Render as above with `TIMELINE=bolly_timeline`.

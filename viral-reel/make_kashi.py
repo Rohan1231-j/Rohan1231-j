@@ -18,8 +18,9 @@ FONTS = Path(__file__).parent / "fonts"
 BIG, SMALL = str(FONTS / "RozhaOne-Regular.ttf"), str(FONTS / "Poppins-SemiBold.ttf")
 IMGS = dict(shiva="00d93168", flag="2d0006a6", damru="2f322caf", courtyard="2f935ac8", shivling="55e98ca3",
             gold="6fa6dc49", bell="7f30066d", durga="a56884f1", lane="a8091b2a", white="bebd1d2e",
-            pillars="c8e7c091", drapes="eb88359b")
-VIDS = dict(road="98933d12", pond="0444cd79", night="31dc64b4", gods="7b137cdd", lion="c31635c8")
+            pillars="c8e7c091", drapes="eb88359b",
+            gate="23097b6b", door="8ba124fc", screen="ba6ee1fe", selfie="510f5431", lotus="eb53932f")
+VIDS = dict(road="98933d12", pond="0444cd79", night="31dc64b4", gods="7b137cdd", lion="c31635c8", dham="a095b71f")
 
 
 def load_img(k):
@@ -60,9 +61,31 @@ for a, b, s, m, tr in SHOTS:
         SRC.append(load_vid(s[1], s[2], s[3], (b - a) * BEAT + PAD))
     else:  # triptych: three landscape night shots stacked
         d = (b - a) * BEAT + PAD
+        if len(s) > 1:
+            SRC.append([load_img(k) for k, _, _ in s[1]])
+            continue
         SRC.append([load_vid("lion", 3.0, .7, d), load_img("courtyard"), load_vid("lion", 7.0, .9, d)])
 
 
+def load_mask(k):
+    return cv2.imread(str(ME / f"{k}_m.png"), 0)
+
+
+def back_plate(im, m):
+    """Background with the subject painted out, so the two can move at different speeds."""
+    h, w = m.shape
+    sm = cv2.resize(im, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+    k = cv2.dilate(cv2.resize(m, (w // 4, h // 4)), np.ones((9, 9))) > 20
+    fill = cv2.resize(cv2.inpaint(sm, k.astype(np.uint8), 5, cv2.INPAINT_TELEA), (w, h), interpolation=cv2.INTER_CUBIC)
+    a = cv2.GaussianBlur(cv2.dilate(m, np.ones((25, 25))), (0, 0), 5)[..., None] / 255.
+    return (im * (1 - a) + fill * a).astype(np.uint8)
+
+
+DEPTH = {}
+for _i, _s in enumerate(SHOTS):
+    if "depth" in _s[3]:
+        _m = load_mask(_s[2][1])
+        DEPTH[_i] = (back_plate(SRC[_i], _m), _m)
 MASK = {x[8]: cv2.imread(str(ME / f"{SHOTS[x[8]][2][1]}_m.png"), 0) for x in getattr(TL, "TEXT", []) if len(x) > 8}
 
 
@@ -91,6 +114,8 @@ def triptych(i, t):
     ph, g = 632, 12
     dt = t - a
     cs = [((.36, .5), 1.05), ((.55, .5), 1.0), ((.6, .5), 1.05)]
+    if len(SHOTS[i][2]) > 1:
+        cs = [(c, z) for _, z, c in SHOTS[i][2][1]]
     for k, s in enumerate(SRC[i]):
         d = dt - k * BEAT / 4
         if d < 0:
@@ -112,6 +137,8 @@ def shot(i, t, src=None):
         return triptych(i, t).astype(np.float32) / 255
     u, dt = (t - a) / (b - a), max(0, t - a)
     e = 1 - np.exp(-dt * 5) if m.get("ramp") else (min(1, max(0, u)) if b - a < 1 else .5 * min(1, max(0, u)) + .5 * smooth(u))
+    if m.get("tilt"):                           # slow reveal that settles before the cut
+        e = smooth(dt / ((b - a) * .62))
     z = m["z"][0] + (m["z"][1] - m["z"][0]) * e
     c0, c1 = m.get("c", ((.5, .5), (.5, .5)))
     c = (c0[0] + (c1[0] - c0[0]) * e, c0[1] + (c1[1] - c0[1]) * e)
@@ -125,12 +152,24 @@ def shot(i, t, src=None):
         j = (0, 0)
     else:
         j = (2.5 * np.sin(3.8 * t + i), 2 * np.sin(3.1 * t + 2 * i)) if 0 < i < len(SHOTS) - 1 else (0, 0)
-    o = window(im, max(1., z), c, m.get("rot", 0), j).astype(np.float32) / 255
+    if i in DEPTH:
+        bg, mk = DEPTH[i]
+        zf = max(1., z) * (1 + m["depth"] * (.35 + .65 * smooth(u)))
+        k = window(mk, zf, c, 0, j)
+        if src is not None:
+            return k.astype(np.float32) / 255
+        k = np.clip((k[..., None].astype(np.float32) / 255 - .12) / .76, 0, 1)
+        o = (window(bg, max(1., z), c, 0, j) * (1 - k) + window(im, zf, c, 0, j) * k).astype(np.float32) / 255
+    else:
+        o = window(im, max(1., z), c, m.get("rot", 0), j).astype(np.float32) / 255
     if src is not None:
         return o
     if i in getattr(TL, "COOL", ()):
         lum = o.mean(2, keepdims=True)
         o = np.clip((lum + (o - lum) * .68) * np.array([.98, .84, .74], np.float32), 0, 1)
+    wm = getattr(TL, "WARM", {}).get(s[1], 0)
+    if wm:
+        o = np.clip(o * (1 + wm * np.array([-.20, -.02, .09], np.float32)), 0, 1)
     return dehaze(o, s[1]) if s[1] in HAZE else o
 
 
@@ -165,6 +204,31 @@ def dehaze(a, k):
     a = np.clip((a - lo) / (1 - lo) * g, 0, 1)
     lum = a.mean(2, keepdims=True)
     return np.clip((lum + (a - lum) * 1.35) * wash, 0, 1)
+
+
+_d = np.random.default_rng(3)
+DP = _d.uniform(0, 1, (75, 6))
+
+
+def dust(a, t):
+    """Golden dust / diya sparks drifting up through the frame."""
+    lay = np.zeros((H // 2, W // 2), np.float32)
+    for x, y, sp, sz, ph, br in DP:
+        px = (x + .035 * np.sin(1.3 * t + 6 * ph)) * W / 2
+        py = ((y - t * (.03 + .09 * sp)) % 1) * H / 2
+        rad = .8 + 5.5 * sz ** 5
+        cv2.circle(lay, (int(px * 8), int(py * 8)), int(rad * 8), float((.35 + .65 * br) * (.6 + .4 * np.sin(4 * t + 9 * ph)) / (1 + .25 * rad)), -1, cv2.LINE_AA, 3)
+    lay = lay + 1.6 * cv2.GaussianBlur(lay, (0, 0), 4)
+    g = cv2.resize(lay, (W, H))[..., None] * np.array([.25, .68, 1], np.float32)
+    return 1 - (1 - np.clip(a, 0, 1)) * (1 - np.clip(g * .9, 0, 1))
+
+
+def streak(a, k):
+    """Anamorphic lens streak off the bright areas, on the big hits."""
+    sm = cv2.resize(np.clip(a, 0, 1), (W // 8, H // 8), interpolation=cv2.INTER_AREA)
+    hi = np.clip((sm.mean(2) - .7) / .3, 0, 1)
+    s_ = cv2.resize(cv2.blur(hi, (91, 1)), (W, H))[..., None] * np.array([.55, .8, 1], np.float32)
+    return 1 - (1 - np.clip(a, 0, 1)) * (1 - np.clip(s_ * k, 0, 1))
 
 
 def hblur(a, n):
@@ -289,6 +353,10 @@ def frame(fi):
             a = np.roll(a, (int(18 * k * np.sin(fi * 2.3)), int(14 * k * np.cos(fi * 1.9))), (0, 1))
     elif i and since < .1 and tr in ("cut", "zoom"):
         a = split(a, 7)
+    if any(p <= bt < q for p, q in getattr(TL, "DUST", ())):
+        a = dust(a, t)
+    if getattr(TL, "EPIC", 0) and tr == "hit" and since < .7:
+        a = streak(a, 1.1 * np.exp(-since * 4))
     if i in MASK:                              # title sits behind the subject
         m = shot(i, t, MASK[i])[..., None]
         m = np.clip((m - .15) / .7, 0, 1)
