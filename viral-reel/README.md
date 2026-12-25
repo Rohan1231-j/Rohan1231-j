@@ -83,3 +83,17 @@ python3 make_music_kashi.py <uploads_dir> full.wav sfx.wav
 python3 make_kashi.py <uploads_dir> video.mp4      # ~2 min; needs numpy, pillow, opencv, ffmpeg
 ```
 Fonts in `fonts/` are Rozha One and Poppins (SIL Open Font License).
+
+---
+
+# "Mann Kashit" cinematic short (28.8 s, Marathi)
+
+City shots of Rohan (cool grade, letterboxed) against the Kashi trip (warm, full frame).
+[`mann_kashit_film.mp4`](mann_kashit_film.mp4) has music; [`mann_kashit_film_for_song.mp4`](mann_kashit_film_for_song.mp4) has sound effects only
+(100 BPM, drops at 4.8 s and 16.8 s). Stills and subject masks are in `me_assets/`.
+
+```bash
+export TIMELINE=film_timeline
+python3 make_music_kashi.py <uploads_dir> full.wav sfx.wav
+python3 make_kashi.py <uploads_dir> film.mp4
+```

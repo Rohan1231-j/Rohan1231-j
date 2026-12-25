@@ -1,5 +1,5 @@
 """Kashi trip reel, 1080x1920 30 fps.  python3 make_kashi.py <uploads_dir> <out.mp4> [frame,frame,... for stills]"""
-import subprocess, sys
+import importlib, os, subprocess, sys
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -7,7 +7,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from kashi_timeline import BEAT, BEATS, BREAK, DROPS, OUTRO, SHOTS
+TL = importlib.import_module(os.environ.get("TIMELINE", "kashi_timeline"))
+BEAT, BEATS, BREAK, DROPS, OUTRO, SHOTS = TL.BEAT, TL.BEATS, TL.BREAK, TL.DROPS, TL.OUTRO, TL.SHOTS
 
 cv2.setNumThreads(1)
 W, H, FPS = 1080, 1920, 30
@@ -26,6 +27,9 @@ def load_img(k):
     if k == "shiva":  # clean up the JPEG softness a touch, it is on screen the longest
         im = cv2.addWeighted(im, 1.35, cv2.GaussianBlur(im, (0, 0), 2.5), -.35, 0)
     return im
+
+
+ME = Path(__file__).parent / "me_assets"       # stills of Rohan + subject masks
 
 
 def load_vid(k, st, speed, secs):
@@ -50,11 +54,16 @@ SRC = []
 for a, b, s, m, tr in SHOTS:
     if s[0] == "img":
         SRC.append(load_img(s[1]))
+    elif s[0] == "me":
+        SRC.append(cv2.imread(str(ME / f"{s[1]}.jpg")))
     elif s[0] == "vid":
         SRC.append(load_vid(s[1], s[2], s[3], (b - a) * BEAT + PAD))
     else:  # triptych: three landscape night shots stacked
         d = (b - a) * BEAT + PAD
         SRC.append([load_vid("lion", 3.0, .7, d), load_img("courtyard"), load_vid("lion", 7.0, .9, d)])
+
+
+MASK = {x[8]: cv2.imread(str(ME / f"{SHOTS[x[8]][2][1]}_m.png"), 0) for x in getattr(TL, "TEXT", []) if len(x) > 8}
 
 
 def window(img, z, c, rot=0., jit=(0, 0), size=(W, H)):
@@ -96,7 +105,7 @@ def triptych(i, t):
     return out
 
 
-def shot(i, t):
+def shot(i, t, src=None):
     a, b, s, m, _ = SHOTS[i]
     a, b = a * BEAT, b * BEAT
     if s[0] == "trip":
@@ -110,13 +119,18 @@ def shot(i, t):
     bt = t / BEAT
     if DROPS[0] <= bt < BREAK[0] or DROPS[1] <= bt < OUTRO:
         z *= 1 + .035 * np.exp(-(bt % 1) * 5)
-    im = SRC[i]
+    im = SRC[i] if src is None else src
     if s[0] == "vid":
         im = im[min(len(im) - 1, int(round(dt * FPS)))]
         j = (0, 0)
     else:
         j = (2.5 * np.sin(3.8 * t + i), 2 * np.sin(3.1 * t + 2 * i)) if 0 < i < len(SHOTS) - 1 else (0, 0)
     o = window(im, max(1., z), c, m.get("rot", 0), j).astype(np.float32) / 255
+    if src is not None:
+        return o
+    if i in getattr(TL, "COOL", ()):
+        lum = o.mean(2, keepdims=True)
+        o = np.clip((lum + (o - lum) * .68) * np.array([.98, .84, .74], np.float32), 0, 1)
     return dehaze(o, s[1]) if s[1] in HAZE else o
 
 
@@ -215,13 +229,15 @@ TEXT = [
     (33, 35.6, 495, "कधी बोलावलं?", BIG, 150, WHITE, 0),
     (33.8, 35.6, 625, "comment मध्ये सांग", SMALL, 46, WHITE, 0),
 ]
+if hasattr(TL, "TEXT"):
+    TEXT = [(*x[:4], BIG if x[4] == "BIG" else SMALL, *x[5:]) for x in TL.TEXT]
 TIM = [np.asarray(text_img(*x[3:8]), np.float32) / 255 for x in TEXT]
 
 
-def draw_text(a, t):
+def draw_text(a, t, behind=None):
     bt = t / BEAT
-    for (b0, b1, yc, *_), im in zip(TEXT, TIM):
-        if not b0 <= bt < b1:
+    for (b0, b1, yc, *rest), im in zip(TEXT, TIM):
+        if not b0 <= bt < b1 or (rest[5] if len(rest) > 5 else None) != behind:
             continue
         dt, rem = (bt - b0) * BEAT, (b1 - bt) * BEAT
         e = 1 - np.exp(-dt * 14)
@@ -273,11 +289,19 @@ def frame(fi):
             a = np.roll(a, (int(18 * k * np.sin(fi * 2.3)), int(14 * k * np.cos(fi * 1.9))), (0, 1))
     elif i and since < .1 and tr in ("cut", "zoom"):
         a = split(a, 7)
+    if i in MASK:                              # title sits behind the subject
+        m = shot(i, t, MASK[i])[..., None]
+        m = np.clip((m - .15) / .7, 0, 1)
+        a = np.clip(a, 0, 1)
+        a = draw_text(a.copy(), t, i) * (1 - m) + a * m
     # blink to black right before each drop (matches the gap in the music)
     for d in DROPS:
         if 0 < d - bt < .22:
             a = a * .12
     a = np.clip(a * VIG + GRAIN[fi % 6], 0, 1)
+    bar = int(TL.BARS(bt)) if hasattr(TL, "BARS") else 0
+    if bar:
+        a[:bar] = a[H - bar:] = 0
     a = draw_text(a, t)
     return (np.clip(a, 0, 1) * 255).astype(np.uint8)
 

@@ -1,10 +1,11 @@
 """Original 100 BPM track for the Kashi reel, synced to kashi_timeline.py.
 python3 make_music_kashi.py <uploads_dir> <full.wav> <sfx_only.wav>
 Everything is synthesised except the real water / road sound taken from the trip clips."""
-import subprocess, sys, wave
+import importlib, os, subprocess, sys, wave
 from pathlib import Path
 import numpy as np
-from kashi_timeline import BEAT, BREAK, DROPS, DUR, OUTRO, SHOTS
+TL = importlib.import_module(os.environ.get("TIMELINE", "kashi_timeline"))
+BEAT, BREAK, DROPS, DUR, OUTRO, SHOTS = TL.BEAT, TL.BREAK, TL.DROPS, TL.DUR, TL.OUTRO, TL.SHOTS
 
 SR = 44100
 N = round(DUR * SR)
@@ -108,11 +109,12 @@ MEL = [(0, 69, 1.5), (1.5, 70, .5), (2, 69, 1.5),
        (18, 62, 1.5), (19.5, 63, .5), (20, 66, 1.6),
        (22, 74, 1.5), (23.5, 75, .5), (24, 78, 1), (25, 75, 1), (26, 74, 1.5), (27.5, 73, .5), (28, 70, 1), (29, 69, 1), (30, 74, 2),
        (32, 70, 1), (33, 69, 1), (34, 66, .7), (34.7, 63, .4), (35.1, 62, .8)]
+MEL = getattr(TL, "MEL", MEL)
 pv = None
 for b, m, d in MEL:
     put(lead, flute(m, B(d), pv), B(b)); pv = m
 # dhol groove (16th grid), manjira, 808
-for b in range(36):
+for b in range(TL.BEATS):
     if not drop(b): continue
     p = b % 4
     for off, l in {0: [(0, 1), (.75, .6)], 1: [(.5, .8)], 2: [(.25, .55), (.5, .8)], 3: [(.5, .6), (.75, .7)]}[p]:
@@ -138,7 +140,7 @@ for a, b, _, _, tr in SHOTS:
         put(sfx, boom(1 if big else .45), B(a))
         put(sfx, bell(620) * (.75 if big else .4), B(a))
     if tr == "dissolve": put(sfx, whoosh(1.) * .35, B(a) - .5)
-for b, l in ((0, .55), (18, .4), (24.5, .2), (32, .45), (34, .25)): put(sfx, bell(620 if b % 4 else 465) * l, B(b))
+for b, l in getattr(TL, "BELLS", ((0, .55), (18, .4), (24.5, .2), (32, .45), (34, .25))): put(sfx, bell(620 if b % 4 else 465) * l, B(b))
 sfx = reverb(sfx, .5, .25)
 
 
@@ -153,13 +155,13 @@ def nat(prefix, ss, d, lvl, lo):
 
 amb = np.zeros(N)
 put(amb, nat("0444cd79", 6.5, 2.7, .07, 250), B(BREAK[0]) - .15)
-put(amb, nat("98933d12", .1, 2.4, .045, 200), B(4))
+put(amb, nat("98933d12", .1, getattr(TL, "ROAD_SECS", 2.4), .045, 200), B(getattr(TL, "ROAD_BEAT", 4)))
 
 T = np.arange(N) / SR / BEAT
 gate = np.ones(N)
 for d in DROPS: gate[(T > d - .22) & (T < d)] = 0
 gate = np.convolve(gate, np.ones(200) / 200, "same")
-duck = np.where(((T >= 4) & (T < 18)) | ((T >= 22) & (T < 32)), 1 - .45 * np.exp(-(T % 1) * 5), 1)
+duck = np.where(((T >= DROPS[0]) & (T < BREAK[0])) | ((T >= DROPS[1]) & (T < OUTRO)), 1 - .45 * np.exp(-(T % 1) * 5), 1)
 music = (reverb(drone, .9, .3) * .8 * duck + reverb(lead, .8, .4) * .95 * duck + dr * .75 + bs * .9)
 for out, x in ((sys.argv[2], (music + sfx * .85) * gate + amb), (sys.argv[3], sfx * .85 * gate + amb * 1.3)):
     x = x * np.minimum(1, (N - np.arange(N)) / (.35 * SR))      # short tail so the loop feels tight
