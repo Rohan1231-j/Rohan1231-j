@@ -69,3 +69,17 @@ Look: teal/orange film grade, lifted blacks, halation glow, grain, vignette.
 python3 make_music_cinematic.py cine.wav
 python3 make_cinematic.py <assets_dir> cine_video.mp4     # ~12 min render
 ```
+
+---
+
+# Kashi trip reel (21.6 s, Marathi)
+
+- [`kashi_reel.mp4`](kashi_reel.mp4): finished reel with an original track (damru, temple bell, dhol, 808, flute)
+- [`kashi_reel_for_song.mp4`](kashi_reel_for_song.mp4): same edit with sound effects only, for adding a trending song in Instagram (100 BPM cuts, drops at 2.4 s and 13.2 s)
+- [`kashi_cover.jpg`](kashi_cover.jpg): cover frame
+
+```bash
+python3 make_music_kashi.py <uploads_dir> full.wav sfx.wav
+python3 make_kashi.py <uploads_dir> video.mp4      # ~2 min; needs numpy, pillow, opencv, ffmpeg
+```
+Fonts in `fonts/` are Rozha One and Poppins (SIL Open Font License).
